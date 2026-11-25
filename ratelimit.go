@@ -14,8 +14,20 @@ import (
 
 var (
 	ErrInvalidLimit = errors.New("ratelimit: invalid limit")
+	ErrInvalidCost  = errors.New("ratelimit: cost must be at least 1")
 	ErrCostTooHigh  = errors.New("ratelimit: cost is larger than burst")
 )
+
+// CheckCost validates n against a limiter whose largest single spend is capacity.
+func CheckCost(n, capacity int) error {
+	if n < 1 {
+		return ErrInvalidCost
+	}
+	if n > capacity {
+		return ErrCostTooHigh
+	}
+	return nil
+}
 
 // Limit is the traffic contract: Rate requests per Period, with bursts of up to Burst.
 // Window based algorithms ignore Burst.

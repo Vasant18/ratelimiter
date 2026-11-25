@@ -68,10 +68,10 @@ func (s *Store) AllowN(ctx context.Context, key string, l ratelimit.Limit, n int
 	if err := l.Validate(); err != nil {
 		return ratelimit.Result{}, err
 	}
-	burst := int64(l.BurstOrRate())
-	if int64(n) > burst {
-		return ratelimit.Result{}, ratelimit.ErrCostTooHigh
+	if err := ratelimit.CheckCost(n, l.BurstOrRate()); err != nil {
+		return ratelimit.Result{}, err
 	}
+	burst := int64(l.BurstOrRate())
 	if err := ctx.Err(); err != nil {
 		return ratelimit.Result{}, err
 	}

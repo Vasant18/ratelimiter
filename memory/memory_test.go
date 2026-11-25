@@ -103,6 +103,22 @@ func TestCost(t *testing.T) {
 	}
 }
 
+func TestNonPositiveCostIsRejected(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	limit := ratelimit.PerSecond(10)
+
+	s.AllowN(ctx, "k", limit, 10)
+	for _, n := range []int{0, -5} {
+		if _, err := s.AllowN(ctx, "k", limit, n); !errors.Is(err, ratelimit.ErrInvalidCost) {
+			t.Fatalf("cost %d: err=%v", n, err)
+		}
+	}
+	if r, _ := s.AllowN(ctx, "k", limit, 1); r.Allowed {
+		t.Fatal("a negative cost must not hand back capacity")
+	}
+}
+
 func TestInvalidLimit(t *testing.T) {
 	s, _ := newStore(t)
 	_, err := s.AllowN(context.Background(), "k", ratelimit.Limit{}, 1)
