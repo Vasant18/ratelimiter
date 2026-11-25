@@ -44,14 +44,18 @@ func ForwardedFor(trustedHops int) KeyFunc {
 	}
 }
 
-// Header keys by a request header such as an API key.
-func Header(name string) KeyFunc {
+// Header keys by a request header such as an API key. valid must reject
+// unknown values, or a client gets a fresh budget for every made-up key.
+func Header(name string, valid func(string) bool) KeyFunc {
+	if valid == nil {
+		panic("httplimit: Header needs a validation func")
+	}
 	return func(r *http.Request) (string, error) {
 		v := r.Header.Get(name)
-		if v == "" {
+		if v == "" || !valid(v) {
 			return "", ErrNoKey
 		}
-		return v, nil
+		return "h:" + name + ":" + v, nil
 	}
 }
 
@@ -77,7 +81,7 @@ func ipKey(s string) (string, error) {
 	addr = addr.Unmap()
 	if addr.Is6() {
 		p, _ := addr.Prefix(64)
-		return p.String(), nil
+		return "ip:" + p.String(), nil
 	}
-	return addr.String(), nil
+	return "ip:" + addr.String(), nil
 }

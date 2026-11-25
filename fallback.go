@@ -49,7 +49,7 @@ func NewFallback(primary, secondary Limiter, opts FallbackOptions) *Fallback {
 func (f *Fallback) AllowN(ctx context.Context, key string, l Limit, n int) (Result, error) {
 	if !f.Degraded() {
 		r, err := f.callPrimary(ctx, key, l, n)
-		if err == nil || isCallerError(err) || ctx.Err() != nil {
+		if err == nil || IsCallerError(err) || ctx.Err() != nil {
 			return r, err
 		}
 		f.downUntil.Store(f.opts.Now().Add(f.opts.Cooldown).UnixNano())
@@ -83,7 +83,8 @@ func (f *Fallback) localLimit(l Limit) Limit {
 	return l
 }
 
-// isCallerError is true for errors that would fail the same way on any store.
-func isCallerError(err error) bool {
+// IsCallerError is true for errors caused by the arguments, which would fail
+// the same way on any store.
+func IsCallerError(err error) bool {
 	return errors.Is(err, ErrInvalidLimit) || errors.Is(err, ErrInvalidCost) || errors.Is(err, ErrCostTooHigh)
 }

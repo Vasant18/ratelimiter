@@ -65,7 +65,7 @@ func TestHeadersAnd429(t *testing.T) {
 func TestTiers(t *testing.T) {
 	h := New(Options{
 		Limiter: newStore(t),
-		Key:     Header("X-API-Key"),
+		Key:     Header("X-API-Key", knownKeys("free-key", "pro-key")),
 		Limit: func(r *http.Request) ratelimit.Limit {
 			if r.Header.Get("X-API-Key") == "pro-key" {
 				return ratelimit.PerMinute(5)
@@ -144,10 +144,26 @@ func TestCostTooHighIs413(t *testing.T) {
 	}
 }
 
+func TestBadConfigNeverFailsOpen(t *testing.T) {
+	cases := map[string]Options{
+		"invalid limit": {Limit: func(*http.Request) ratelimit.Limit { return ratelimit.Limit{} }},
+		"zero cost": {
+			Limit: func(*http.Request) ratelimit.Limit { return ratelimit.PerMinute(10) },
+			Cost:  func(*http.Request) int { return 0 },
+		},
+	}
+	for name, o := range cases {
+		o.Limiter, o.Key, o.FailOpen = newStore(t), RemoteIP, true
+		if w := get(New(o)(ok), nil); w.Code != http.StatusInternalServerError {
+			t.Errorf("%s: status %d, want 500 even with FailOpen", name, w.Code)
+		}
+	}
+}
+
 func TestMissingKeyIs400(t *testing.T) {
 	h := New(Options{
 		Limiter: newStore(t),
-		Key:     Header("X-API-Key"),
+		Key:     Header("X-API-Key", knownKeys("abc")),
 		Limit:   func(*http.Request) ratelimit.Limit { return ratelimit.PerMinute(10) },
 	})(ok)
 	if w := get(h, nil); w.Code != http.StatusBadRequest {

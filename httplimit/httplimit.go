@@ -80,10 +80,22 @@ func New(o Options) func(http.Handler) http.Handler {
 	}
 }
 
+// fail only fails open for store errors. Bad limits or costs are bugs, and
+// letting them through would turn a typo into an unlimited endpoint.
 func (o Options) fail(w http.ResponseWriter, r *http.Request, next http.Handler, err error) {
-	if errors.Is(err, ratelimit.ErrCostTooHigh) {
+	switch {
+	case r.Context().Err() != nil:
+		return
+	case errors.Is(err, ratelimit.ErrCostTooHigh):
 		stats.Add(o.Name+".limited", 1)
 		http.Error(w, "request is larger than the rate limit allows", http.StatusRequestEntityTooLarge)
+		return
+	case ratelimit.IsCallerError(err):
+		stats.Add(o.Name+".errors", 1)
+		if o.OnError != nil {
+			o.OnError(r, err)
+		}
+		http.Error(w, "rate limit misconfigured", http.StatusInternalServerError)
 		return
 	}
 
