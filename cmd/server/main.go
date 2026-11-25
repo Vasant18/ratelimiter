@@ -32,6 +32,7 @@ var tiers = map[string]ratelimit.Limit{
 func main() {
 	var (
 		addr        = flag.String("addr", ":8080", "listen address")
+		adminAddr   = flag.String("admin-addr", "127.0.0.1:9090", "metrics listen address; keep it off the public interface")
 		redisAddr   = flag.String("redis", "", "Redis address; empty uses a local in-memory limiter")
 		algoName    = flag.String("algo", "gcra", "gcra, tokenbucket, slidingwindow, slidinglog or fixedwindow")
 		instances   = flag.Int("instances", 1, "servers sharing the limit, used to size the local fallback")
@@ -95,7 +96,15 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{"message": "hello", "tier": keys.tier(r)})
 	})))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.Handle("GET /debug/vars", expvar.Handler())
+
+	admin := http.NewServeMux()
+	admin.Handle("GET /debug/vars", expvar.Handler())
+	go func() {
+		adminSrv := &http.Server{Addr: *adminAddr, Handler: admin, ReadHeaderTimeout: 5 * time.Second}
+		if err := adminSrv.ListenAndServe(); err != nil {
+			log.Error("admin listener stopped", "err", err)
+		}
+	}()
 
 	srv := &http.Server{
 		Addr:              *addr,
