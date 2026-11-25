@@ -1,0 +1,35 @@
+# Three API servers behind nginx, sharing one Redis.
+#   docker compose up --build -d
+#   go run ./cmd/loadtest -url http://localhost:8080/api/hello
+# Try another algorithm with: ALGO=slidingwindow docker compose up -d
+x-app: &app
+  build: .
+  command:
+    - -redis=redis:6379
+    - -algo=${ALGO:-gcra}
+    - -instances=3
+    - -trusted-hops=1
+  depends_on: [redis]
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  app1:
+    <<: *app
+    hostname: app1
+  app2:
+    <<: *app
+    hostname: app2
+  app3:
+    <<: *app
+    hostname: app3
+
+  lb:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:8080"
+    depends_on: [app1, app2, app3]
