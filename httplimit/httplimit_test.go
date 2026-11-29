@@ -176,3 +176,65 @@ func TestRetryAfterRoundsUp(t *testing.T) {
 		t.Fatalf("ceilSeconds(1.1s) = %d", got)
 	}
 }
+
+func TestHooksSeeEveryDecision(t *testing.T) {
+	var allowed, limited []ratelimit.Result
+	o := Options{
+		Limiter:   newStore(t),
+		Name:      "hooks",
+		Key:       RemoteIP,
+		Limit:     func(*http.Request) ratelimit.Limit { return ratelimit.PerMinute(2) },
+		OnAllowed: func(_ *http.Request, res ratelimit.Result) { allowed = append(allowed, res) },
+		OnLimited: func(_ *http.Request, res ratelimit.Result) { limited = append(limited, res) },
+	}
+	h := New(o)(ok)
+	for range 3 {
+		get(h, nil)
+	}
+	if len(allowed) != 2 || len(limited) != 1 {
+		t.Fatalf("allowed=%d limited=%d, want 2 and 1", len(allowed), len(limited))
+	}
+	if limited[0].Allowed || limited[0].RetryAfter <= 0 {
+		t.Fatalf("limited result = %+v", limited[0])
+	}
+
+	o.Cost = func(*http.Request) int { return 50 }
+	limited = nil
+	if w := get(New(o)(ok), nil); w.Code != http.StatusRequestEntityTooLarge || len(limited) != 1 {
+		t.Fatalf("cost too high: status %d, OnLimited calls %d", w.Code, len(limited))
+	}
+	if limited[0].Limit != ratelimit.PerMinute(2) {
+		t.Fatalf("413 result should carry the limit, got %+v", limited[0].Limit)
+	}
+}
+
+func TestExpvarCountsWithoutHooks(t *testing.T) {
+	h := New(Options{
+		Limiter: newStore(t),
+		Name:    "expvar-default",
+		Key:     RemoteIP,
+		Limit:   func(*http.Request) ratelimit.Limit { return ratelimit.PerMinute(1) },
+	})(ok)
+	get(h, nil)
+	get(h, nil)
+	if got := stats.Get("expvar-default.allowed"); got == nil || got.String() != "1" {
+		t.Fatalf("allowed counter = %v", got)
+	}
+	if got := stats.Get("expvar-default.limited"); got == nil || got.String() != "1" {
+		t.Fatalf("limited counter = %v", got)
+	}
+
+	hooked := New(Options{
+		Limiter:   newStore(t),
+		Name:      "expvar-hooked",
+		Key:       RemoteIP,
+		Limit:     func(*http.Request) ratelimit.Limit { return ratelimit.PerMinute(1) },
+		OnAllowed: func(*http.Request, ratelimit.Result) {},
+		OnLimited: func(*http.Request, ratelimit.Result) {},
+	})(ok)
+	get(hooked, nil)
+	get(hooked, nil)
+	if stats.Get("expvar-hooked.allowed") != nil || stats.Get("expvar-hooked.limited") != nil {
+		t.Fatal("hooks should replace the expvar counters")
+	}
+}

@@ -37,6 +37,11 @@ type Options struct {
 	FailOpen bool
 
 	OnError func(r *http.Request, err error)
+
+	// OnAllowed and OnLimited see each decision, e.g. to export metrics.
+	// When nil, the decision is counted in the expvar map "ratelimit".
+	OnAllowed func(r *http.Request, res ratelimit.Result)
+	OnLimited func(r *http.Request, res ratelimit.Result)
 }
 
 func New(o Options) func(http.Handler) http.Handler {
@@ -45,6 +50,12 @@ func New(o Options) func(http.Handler) http.Handler {
 	}
 	if o.Name == "" {
 		o.Name = "default"
+	}
+	if o.OnAllowed == nil {
+		o.OnAllowed = countAs(o.Name + ".allowed")
+	}
+	if o.OnLimited == nil {
+		o.OnLimited = countAs(o.Name + ".limited")
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -61,20 +72,21 @@ func New(o Options) func(http.Handler) http.Handler {
 				cost = o.Cost(r)
 			}
 
-			res, err := o.Limiter.AllowN(r.Context(), o.Name+":"+key, o.Limit(r), cost)
+			limit := o.Limit(r)
+			res, err := o.Limiter.AllowN(r.Context(), o.Name+":"+key, limit, cost)
 			if err != nil {
-				o.fail(w, r, next, err)
+				o.fail(w, r, next, limit, err)
 				return
 			}
 
 			setHeaders(w.Header(), res)
 			if !res.Allowed {
-				stats.Add(o.Name+".limited", 1)
+				o.OnLimited(r, res)
 				w.Header().Set("Retry-After", strconv.Itoa(max(1, ceilSeconds(res.RetryAfter))))
 				http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 				return
 			}
-			stats.Add(o.Name+".allowed", 1)
+			o.OnAllowed(r, res)
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -82,12 +94,12 @@ func New(o Options) func(http.Handler) http.Handler {
 
 // fail only fails open for store errors. Bad limits or costs are bugs, and
 // letting them through would turn a typo into an unlimited endpoint.
-func (o Options) fail(w http.ResponseWriter, r *http.Request, next http.Handler, err error) {
+func (o Options) fail(w http.ResponseWriter, r *http.Request, next http.Handler, limit ratelimit.Limit, err error) {
 	switch {
 	case r.Context().Err() != nil:
 		return
 	case errors.Is(err, ratelimit.ErrCostTooHigh):
-		stats.Add(o.Name+".limited", 1)
+		o.OnLimited(r, ratelimit.Result{Limit: limit})
 		http.Error(w, "request is larger than the rate limit allows", http.StatusRequestEntityTooLarge)
 		return
 	case ratelimit.IsCallerError(err):
@@ -109,6 +121,10 @@ func (o Options) fail(w http.ResponseWriter, r *http.Request, next http.Handler,
 	}
 	w.Header().Set("Retry-After", "1")
 	http.Error(w, "rate limiter unavailable", http.StatusServiceUnavailable)
+}
+
+func countAs(name string) func(*http.Request, ratelimit.Result) {
+	return func(*http.Request, ratelimit.Result) { stats.Add(name, 1) }
 }
 
 func setHeaders(h http.Header, res ratelimit.Result) {

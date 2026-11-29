@@ -123,7 +123,8 @@ can't replay.
 
 **Observability.** Allowed/limited/error counters and a `ratelimit_degraded`
 flag are exported with `expvar` on a separate admin listener
-(`127.0.0.1:9090`), not the public port.
+(`127.0.0.1:9090`), not the public port. `OnAllowed` and `OnLimited` on
+`httplimit.Options` replace the expvar counters with your own, e.g. Prometheus.
 
 ## Load test
 
