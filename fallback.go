@@ -15,7 +15,9 @@ type Fallback struct {
 	secondary Limiter
 	opts      FallbackOptions
 
+	// Unix nanoseconds until which Primary is skipped; 0 while Primary is healthy.
 	downUntil atomic.Int64
+	probing   atomic.Bool
 }
 
 type FallbackOptions struct {
@@ -27,7 +29,8 @@ type FallbackOptions struct {
 	Timeout time.Duration
 
 	// Cooldown is how long to stay on Secondary after Primary fails, so a dead
-	// store does not cost Timeout on every request.
+	// store does not cost Timeout on every request. After it, a single request
+	// probes Primary while the rest stay on Secondary.
 	Cooldown time.Duration
 
 	// OnError is called with every Primary failure that triggered the fallback.
@@ -47,12 +50,23 @@ func NewFallback(primary, secondary Limiter, opts FallbackOptions) *Fallback {
 }
 
 func (f *Fallback) AllowN(ctx context.Context, key string, l Limit, n int) (Result, error) {
-	if !f.Degraded() {
+	healthy := f.downUntil.Load() == 0
+	if healthy || f.startProbe() {
 		r, err := f.callPrimary(ctx, key, l, n)
-		if err == nil || IsCallerError(err) || ctx.Err() != nil {
+		if !healthy {
+			f.probing.Store(false)
+		}
+		if err == nil {
+			if !healthy {
+				f.downUntil.Store(0)
+			}
+			return r, nil
+		}
+		if IsCallerError(err) || ctx.Err() != nil {
 			return r, err
 		}
-		f.downUntil.Store(f.opts.Now().Add(f.opts.Cooldown).UnixNano())
+		// max keeps a zero cooldown from storing 0, which means healthy.
+		f.downUntil.Store(max(1, f.opts.Now().Add(f.opts.Cooldown).UnixNano()))
 		if f.opts.OnError != nil {
 			f.opts.OnError(err)
 		}
@@ -60,9 +74,18 @@ func (f *Fallback) AllowN(ctx context.Context, key string, l Limit, n int) (Resu
 	return f.secondary.AllowN(ctx, key, f.localLimit(l), n)
 }
 
-// Degraded reports whether calls are currently going to Secondary.
+// startProbe lets one caller at a time try Primary once the cooldown is over.
+func (f *Fallback) startProbe() bool {
+	if f.opts.Now().UnixNano() < f.downUntil.Load() {
+		return false
+	}
+	return f.probing.CompareAndSwap(false, true)
+}
+
+// Degraded reports whether Primary is considered down, so calls go to
+// Secondary apart from recovery probes.
 func (f *Fallback) Degraded() bool {
-	return f.opts.Now().UnixNano() < f.downUntil.Load()
+	return f.downUntil.Load() != 0
 }
 
 func (f *Fallback) callPrimary(ctx context.Context, key string, l Limit, n int) (Result, error) {

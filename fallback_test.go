@@ -16,14 +16,29 @@ type stubLimiter struct {
 	err   error
 	delay time.Duration
 	calls int
+
+	// When set, each call signals entered and then waits for release.
+	entered chan struct{}
+	release chan struct{}
 }
 
 func (s *stubLimiter) AllowN(ctx context.Context, _ string, l ratelimit.Limit, _ int) (ratelimit.Result, error) {
 	s.mu.Lock()
 	s.calls++
-	err, delay := s.err, s.delay
+	err, delay, entered, release := s.err, s.delay, s.entered, s.release
 	s.mu.Unlock()
 
+	if release != nil {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ratelimit.Result{}, ctx.Err()
+		}
+	}
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
@@ -118,6 +133,73 @@ func TestFallbackRecoversAfterCooldown(t *testing.T) {
 	f.AllowN(context.Background(), "k", ratelimit.PerMinute(10), 1)
 	if primary.Calls() != 2 || f.Degraded() {
 		t.Fatalf("primary should be back: calls=%d degraded=%v", primary.Calls(), f.Degraded())
+	}
+}
+
+func TestFallbackProbesPrimaryOnceAfterCooldown(t *testing.T) {
+	primary := &stubLimiter{err: errors.New("connection refused")}
+	f, clk := newFallback(t, primary, ratelimit.FallbackOptions{Cooldown: 5 * time.Second})
+	ctx := context.Background()
+	limit := ratelimit.PerMinute(100)
+
+	f.AllowN(ctx, "k", limit, 1)
+	clk.t = clk.t.Add(5 * time.Second)
+
+	primary.mu.Lock()
+	primary.err = nil
+	primary.entered = make(chan struct{}, 1)
+	primary.release = make(chan struct{})
+	primary.mu.Unlock()
+
+	probe := make(chan error)
+	go func() {
+		_, err := f.AllowN(ctx, "k", limit, 1)
+		probe <- err
+	}()
+	<-primary.entered
+
+	for range 20 {
+		callCtx, cancel := context.WithTimeout(ctx, time.Second)
+		r, err := f.AllowN(callCtx, "k", limit, 1)
+		cancel()
+		if err != nil || !r.Allowed {
+			t.Fatalf("while the probe is out: allowed=%v err=%v", r.Allowed, err)
+		}
+	}
+	if primary.Calls() != 2 {
+		t.Fatalf("primary calls = %d, want 2: only the probe may reach the primary", primary.Calls())
+	}
+
+	close(primary.release)
+	if err := <-probe; err != nil {
+		t.Fatal(err)
+	}
+	if f.Degraded() {
+		t.Fatal("a successful probe should end the fallback")
+	}
+	f.AllowN(ctx, "k", limit, 1)
+	if primary.Calls() != 3 {
+		t.Fatalf("primary calls = %d, want 3 after recovery", primary.Calls())
+	}
+}
+
+func TestFallbackFailedProbeRestartsCooldown(t *testing.T) {
+	primary := &stubLimiter{err: errors.New("connection refused")}
+	f, clk := newFallback(t, primary, ratelimit.FallbackOptions{Cooldown: 5 * time.Second})
+	ctx := context.Background()
+	limit := ratelimit.PerMinute(100)
+
+	f.AllowN(ctx, "k", limit, 1)
+	clk.t = clk.t.Add(5 * time.Second)
+	f.AllowN(ctx, "k", limit, 1)
+	if primary.Calls() != 2 || !f.Degraded() {
+		t.Fatalf("probe should fail and keep the fallback: calls=%d degraded=%v", primary.Calls(), f.Degraded())
+	}
+
+	clk.t = clk.t.Add(4 * time.Second)
+	f.AllowN(ctx, "k", limit, 1)
+	if primary.Calls() != 2 {
+		t.Fatal("primary was retried inside the new cooldown")
 	}
 }
 

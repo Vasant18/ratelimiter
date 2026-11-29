@@ -103,7 +103,9 @@ stays on one slot. Every script touches exactly one key.
 
 - Every Redis call has a 50ms budget.
 - After a failure, `Fallback` skips Redis for a 5s cooldown, so a dead Redis
-  doesn't add 50ms to every request.
+  doesn't add 50ms to every request. When the cooldown ends, one request
+  probes Redis while the others stay local, so a still-dead Redis costs one
+  request 50ms, not every request in flight.
 - In the meantime each server enforces `limit / instances` locally, so the
   fleet stays near the global limit instead of failing open.
 - If there's no fallback, the middleware fails closed (503) by default.
