@@ -159,7 +159,7 @@ burst. Each server's local bucket starts full, and Redis came back empty
 because it runs without persistence. Failing over trades a little accuracy
 for availability. If that's not acceptable for an endpoint, fail closed there.
 
-In-process store (`make bench`, M2):
+In-process store (`make bench`, on an Apple M2):
 
 ```
 BenchmarkAllowOneKey-8     6765260    178.2 ns/op    0 B/op    0 allocs/op
