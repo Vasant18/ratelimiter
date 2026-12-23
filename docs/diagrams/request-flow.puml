@@ -1,0 +1,31 @@
+@startuml request-flow
+title A request through the middleware
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+participant "Client\n(retry.Transport)" as C
+participant "httplimit" as H
+participant "Fallback" as F
+participant "Redis" as R
+participant "local GCRA" as M
+participant "Handler" as A
+
+C -> H : GET /search, X-API-Key
+H -> H : the key: the API key once validated,\nelse the IP (IPv6 by /64); the tier; the rule
+H -> F : AllowN(key, limit, cost)
+alt Redis is up
+  F -> R : the rule's Lua script (50 ms)
+  R --> F : allowed? remaining, retry-after, reset
+else Redis failed lately (5 s cooldown)
+  F -> M : limit / instances, locally
+  M --> F : allowed? ...
+end
+alt allowed
+  H -> A : the request
+  A --> C : 200, RateLimit-Limit, -Remaining, -Reset
+else limited
+  H --> C : 429, Retry-After
+  C -> C : wait Retry-After, plus jitter
+else the store failed, and no fallback
+  H --> C : 503, or through if FailOpen
+end
+@enduml

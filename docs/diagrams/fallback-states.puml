@@ -1,0 +1,13 @@
+@startuml fallback-states
+title Fallback: Redis first, local when it fails
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+[*] --> Shared
+Shared : every call to Redis, 50 ms budget
+Shared --> Local : a call fails or times out
+Local : limit / instances in memory\nratelimit_degraded = 1
+Local --> Probing : the 5 s cooldown ends
+Probing : one request tries Redis;\nthe rest stay local
+Probing --> Shared : it answers
+Probing --> Local : it fails again
+@enduml
