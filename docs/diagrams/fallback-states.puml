@@ -1,13 +1,96 @@
 @startuml fallback-states
-title Fallback: Redis first, local when it fails
-skinparam shadowing false
+' <style cards>
+skinparam backgroundColor #f1f3f5
 skinparam defaultFontName Helvetica
+skinparam defaultFontColor #1b1f24
+skinparam shadowing false
+skinparam roundCorner 18
+skinparam ArrowColor #495057
+skinparam ArrowFontColor #1b1f24
+skinparam TitleFontColor #1b1f24
+skinparam SequenceLifeLineBorderColor #495057
+skinparam SequenceGroupBorderColor #d0ebff
+skinparam SequenceGroupBackgroundColor #f1f3f5
+skinparam SequenceGroupHeaderFontColor #1b1f24
+skinparam NoteBackgroundColor #d0ebff
+skinparam NoteBorderColor #d0ebff
+skinparam participantBackgroundColor #d0ebff
+skinparam participantBorderColor #d0ebff
+skinparam participantFontColor #1b1f24
+skinparam actorBackgroundColor #d0ebff
+skinparam actorBorderColor #d0ebff
+skinparam actorFontColor #1b1f24
+skinparam componentBackgroundColor #d0ebff
+skinparam componentBorderColor #d0ebff
+skinparam componentFontColor #1b1f24
+skinparam nodeBackgroundColor #d0ebff
+skinparam nodeBorderColor #d0ebff
+skinparam nodeFontColor #1b1f24
+skinparam packageBackgroundColor #f1f3f5
+skinparam packageBorderColor #d0ebff
+skinparam packageFontColor #1b1f24
+skinparam rectangleBackgroundColor #d0ebff
+skinparam rectangleBorderColor #d0ebff
+skinparam rectangleFontColor #1b1f24
+skinparam classBackgroundColor #d0ebff
+skinparam classBorderColor #d0ebff
+skinparam classFontColor #1b1f24
+skinparam stateBackgroundColor #d0ebff
+skinparam stateBorderColor #d0ebff
+skinparam stateFontColor #1b1f24
+skinparam activityBackgroundColor #d0ebff
+skinparam activityBorderColor #d0ebff
+skinparam activityFontColor #1b1f24
+skinparam databaseBackgroundColor #d0ebff
+skinparam databaseBorderColor #d0ebff
+skinparam databaseFontColor #1b1f24
+skinparam queueBackgroundColor #d0ebff
+skinparam queueBorderColor #d0ebff
+skinparam queueFontColor #1b1f24
+skinparam collectionsBackgroundColor #d0ebff
+skinparam collectionsBorderColor #d0ebff
+skinparam collectionsFontColor #1b1f24
+skinparam entityBackgroundColor #d0ebff
+skinparam entityBorderColor #d0ebff
+skinparam entityFontColor #1b1f24
+skinparam boundaryBackgroundColor #d0ebff
+skinparam boundaryBorderColor #d0ebff
+skinparam boundaryFontColor #1b1f24
+skinparam controlBackgroundColor #d0ebff
+skinparam controlBorderColor #d0ebff
+skinparam controlFontColor #1b1f24
+skinparam usecaseBackgroundColor #d0ebff
+skinparam usecaseBorderColor #d0ebff
+skinparam usecaseFontColor #1b1f24
+skinparam frameBackgroundColor #f1f3f5
+skinparam frameBorderColor #d0ebff
+skinparam frameFontColor #1b1f24
+skinparam cloudBackgroundColor #d0ebff
+skinparam cloudBorderColor #d0ebff
+skinparam cloudFontColor #1b1f24
+skinparam interfaceBackgroundColor #d0ebff
+skinparam interfaceBorderColor #d0ebff
+skinparam interfaceFontColor #1b1f24
+skinparam partitionBackgroundColor #f1f3f5
+skinparam partitionBorderColor #d0ebff
+skinparam partitionFontColor #1b1f24
+skinparam activityDiamondBackgroundColor #d0ebff
+skinparam activityDiamondBorderColor #d0ebff
+skinparam activityStartColor #1b1f24
+skinparam activityEndColor #1b1f24
+skinparam activityBarColor #1b1f24
+skinparam stateStartColor #1b1f24
+skinparam stateEndColor #1b1f24
+skinparam classAttributeFontColor #1b1f24
+skinparam StereotypeFontColor #1b1f24
+' </style>
+title Fallback: Redis first, local when it fails
 [*] --> Shared
 Shared : every call to Redis, 50 ms budget
 Shared --> Local : a call fails or times out
 Local : limit / instances in memory\nratelimit_degraded = 1
-Local --> Probing : the 5 s cooldown ends
+Local --> Probing : after 5 s
 Probing : one request tries Redis;\nthe rest stay local
 Probing --> Shared : it answers
-Probing --> Local : it fails again
+Probing --> Local : fails
 @enduml
