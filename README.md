@@ -1,4 +1,4 @@
-# ratelimiter
+# Ratelimiter
 
 Rate limiting in Go, written twice. Once to learn how the algorithms work, and
 once the way it has to run in production: shared across servers through Redis,
@@ -64,13 +64,16 @@ The `learn/` limiters are correct and would still hurt you in production:
 
 ## Production design
 
-```mermaid
-flowchart LR
-    C[Client<br/>retry.Transport] --> LB[nginx]
-    LB --> A1[app1] & A2[app2] & A3[app3]
-    A1 & A2 & A3 -->|Lua script, 50ms timeout| R[(Redis)]
-    A1 -.->|Redis down| M1[local GCRA<br/>limit / 3]
-```
+![Ratelimiter's production design](docs/diagrams/ratelimiter-architecture.svg)
+
+| | |
+|---|---|
+| [The packages, and what uses what](docs/diagrams/components.svg) | ![](docs/diagrams/components.svg) |
+| [A request through the middleware](docs/diagrams/request-flow.svg) | ![](docs/diagrams/request-flow.svg) |
+| [Fallback: Redis first, local when it fails](docs/diagrams/fallback-states.svg) | ![](docs/diagrams/fallback-states.svg) |
+
+The PlantUML sources and the Excalidraw file are beside the renders in
+[docs/diagrams](docs/diagrams).
 
 **Where it sits.** In front of the handler, before any real work: there's no
 point parsing a body or opening a transaction for a request you're about to
